@@ -6,7 +6,7 @@ from PyQt5.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QCheckBox,
 
 from ..i18n import tr
 from ..char_mos import CharJob
-from ..lut import available_luts, MosLUT
+from ..lut import lut_files, MosLUT
 from .common import parse_si
 
 
@@ -61,7 +61,11 @@ class CharTab(QWidget):
         self.refresh_luts()
 
     def refresh_luts(self):
-        avail = available_luts(self.ctx.pdk())
+        avail = {}
+        for f in lut_files(self.ctx.pdk()):
+            avail.setdefault(f["dev"], []).append(
+                f["corner"] if f["temp"] is None
+                else "%s (%g°C)" % (f["corner"], f["temp"]))
         devs = list(self.ctx.pdk().mos)
         self.luts.setRowCount(len(devs))
         for i, d in enumerate(devs):
@@ -99,5 +103,6 @@ class CharTab(QWidget):
                 self.status.setText(tr("char_done"))
                 MosLUT._cache.clear()
                 self.refresh_luts()
+                self.ctx.refresh_temps()
             else:
                 self.status.setText(p["state"] + ": " + p.get("message", ""))

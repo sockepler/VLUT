@@ -2,6 +2,9 @@ from PyQt5.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QComboBox,
                              QLineEdit, QPushButton, QLabel, QTableWidget,
                              QTableWidgetItem, QMessageBox)
 
+import os
+
+from .. import config
 from ..i18n import tr
 from ..lut import MosLUT
 from .common import parse_si, fmt_si
@@ -53,31 +56,49 @@ class QueryTab(QWidget):
         self.table.setHorizontalHeaderLabels([tr("parameter"), tr("value")])
         self.table.horizontalHeader().setStretchLastSection(True)
 
+        # which table answered, and anything the user should know about
+        # the last result (clamps cannot happen here: out-of-range input
+        # is an error, shown in a message box)
+        self.note = QLabel("")
+        self.note.setWordWrap(True)
+
         lay = QVBoxLayout(self)
         lay.addLayout(top)
+        lay.addWidget(self.note)
         lay.addWidget(self.table, 1)
 
     def query(self):
+        notes = []
         try:
             lut = MosLUT.get(self.dev.currentText(), self.ctx.corner(),
-                             self.ctx.pdk())
+                             self.ctx.pdk(), self.ctx.temp())
             L = parse_si(self.L.text()) * 1e-6
             vds = parse_si(self.vds.text())
             vsb = parse_si(self.vsb.text(), 0.0)
             kw = {self.mode.currentData(): parse_si(self.val.text())}
             smode = self.smode.currentData()
             sval = parse_si(self.sval.text())
+            # requests outside the table raise (no silent clamping)
             if smode and sval:
                 gmid = kw.get("gmid")
                 if gmid is None:
                     gmid = lut.query(L, vsb, vds, **kw)["gmid"]
-                r = lut.size_for(L, vsb, vds, gmid, **{smode: sval})
+                r = lut.size_for(L, vsb, vds, gmid, notes=notes,
+                                 **{smode: sval})
             else:
-                r = lut.query(L, vsb, vds, **kw)
+                r = lut.query(L, vsb, vds, notes=notes, **kw)
                 r["W"] = None
+            notes += lut.l_notes(L)[1]
         except Exception as e:
+            self.note.setText("")
+            self.table.setRowCount(0)      # no stale numbers next to an error
             QMessageBox.warning(self, tr("error"), str(e))
             return
+        head = tr("lut_used") % (
+            os.path.basename(lut.path),
+            "?" if lut.temp is None else "%g" % lut.temp,
+            config.DEFAULT_INTERP)
+        self.note.setText("\n".join([head] + ["⚠ " + n for n in notes]))
         rows = list(ROWS)
         if r.get("W"):
             rows.append(("W", tr("W_computed"), "m"))

@@ -117,7 +117,8 @@ class TopoTab(QWidget):
         spec["dev_n"] = self.devn.currentText()
         spec["dev_p"] = self.devp.currentText()
         try:
-            self.design = TOPOLOGIES[topo]["fn"](spec, self.ctx.corner())
+            self.design = TOPOLOGIES[topo]["fn"](spec, self.ctx.corner(),
+                                                 self.ctx.temp())
         except Exception as e:
             QMessageBox.warning(self, tr("error"), str(e))
             return
@@ -159,8 +160,11 @@ class TopoTab(QWidget):
         if not self.design:
             return
         self.b_verify.setEnabled(False)
+        temp = self.ctx.temp()
         self._worker = Worker(run_verification, self.topo, self.design,
-                              self.spec, self.ctx.corner())
+                              self.spec, self.ctx.corner(),
+                              self.ctx.pdk().default_temp if temp is None
+                              else temp)
         self._worker.done.connect(self._verify_done)
         self._worker.failed.connect(self._verify_fail)
         self._worker.start()

@@ -59,6 +59,18 @@ _T = {
     "corner": ("Corner", "コーナー"),
     "language": ("Language", "言語"),
     "temp": ("Temp [°C]", "温度 [°C]"),
+    "lut_temp": ("LUT T [°C]", "LUT温度 [°C]"),
+    "lut_temp_tip": ("Temperature of the tables used by all tabs. Tables"
+                     " for another temperature are made in the Characterize"
+                     " tab.",
+                     "全タブで使うLUTの温度です。別の温度のLUTは「デバイス特性"
+                     "抽出」タブで作成します。"),
+    "no_pdk_yet": ("No PDK is set up yet. Describe one in the next dialog"
+                   " (pick the corner model library your simulator uses).",
+                   "PDKが未登録です。次のダイアログで登録してください"
+                   "（シミュレータが使うコーナーモデルライブラリを選択）。"),
+    "lut_used": ("Table: %s   T = %s °C   interpolation: %s",
+                 "LUT: %s   T = %s °C   補間: %s"),
     "device": ("Device", "デバイス"),
     "plot": ("Plot", "プロット"),
     "run": ("Run", "実行"),

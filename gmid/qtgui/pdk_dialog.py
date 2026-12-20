@@ -219,7 +219,7 @@ class AddPdkDialog(QDialog):
                 y.append("  devices: {}")
         text = "\n".join(y) + "\n"
 
-        path = os.path.join(config.TOOL_ROOT, "pdks", name + ".yaml")
+        path = os.path.join(config.PDK_DIR, name + ".yaml")
         if os.path.exists(path):
             if QMessageBox.question(
                     self, tr("add_pdk"),
