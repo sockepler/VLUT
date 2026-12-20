@@ -6,15 +6,20 @@
 name: my_pdk_180            # LUT filename prefix, keep short
 title: "My 0.18um PDK"      # shown in the GUI
 model_lib: /path/to/pdk/models/spectre/corner.lib   # section-based corner lib
+                            # (a relative path is taken relative to this file)
 mos_corners: [tt, ff, ss]   # sections in model_lib for MOS
 default_corner: tt
-default_temp: 27.0
+default_temp: 27.0          # table used when no temperature is asked for;
+                            # tables are luts/<name>_<dev>_<corner>_<T>C.npz
 
 # sweep-grid presets referenced by the MOS devices below
 grids:
   core:
     vmax: 1.8               # VGS/VDS sweep up to this voltage
     Ls: [0.18, 0.22, 0.28, 0.35, 0.45, 0.6, 0.8, 1.0, 1.5, 2.0, 3.0, 5.0]  # um
+    # Binned model cards: put a length just below and one at every bin
+    # boundary.  `vlut-cli info <dev>` reports intervals where the intrinsic
+    # gain jumps (l_breaks); lengths inside one cannot be interpolated.
     vsbs: [0.0, 0.3, 0.6, 0.9]      # source-bulk sweep points [V]
     vgs_step: 0.02
     vds_step: 0.05
