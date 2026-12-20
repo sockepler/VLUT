@@ -103,8 +103,12 @@ formula, edit `VLUTMetricTypes` / `VLUTWaveTypes` at the top of
 - The heavy lifting runs in a background `vlut-cli` process
   (`ipcBeginProcess`), so the CIW stays responsive during the sweep.
 - Each sweep point gets its own working copy under
-  `~/vlut_runs/sweep_<timestamp>/`; originals are never modified until you
-  press *Apply*.
+  `/tmp/$USER/vlut_runs/sweep_<timestamp>/` (netlist copy, Spectre psf,
+  logs); originals are never modified until you press *Apply*. To put the
+  runs elsewhere, set `VLUT_RUN_DIR` in the environment Virtuoso is started
+  from. Keep it on a local disk: the results are large and temporary.
+- Loading the plugin in a session without graphics (`virtuoso -nograph`)
+  defines its procedures and skips the menus.
 - The metric string is passed verbatim to `evalstring` after
   `selectResult`, so anything valid in the ADE calculator works.
 - Symmetric devices sized independently can differ by <1 %; even them up
