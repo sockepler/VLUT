@@ -58,7 +58,12 @@ class CurvesTab(QWidget):
         d = self.ctx.pdk().mos.get(dev)
         if not d:
             return
-        for i, L in enumerate(d["Ls"]):
+        try:        # the lengths the table really holds, if there is one
+            Ls = [round(L * 1e6, 6) for L in MosLUT.get(
+                dev, self.ctx.corner(), self.ctx.pdk(), self.ctx.temp()).L]
+        except Exception:
+            Ls = d["Ls"]
+        for i, L in enumerate(Ls):
             c = QCheckBox("%g" % L)
             c.setChecked(i % 3 == 0)
             self.lchecks.append(c)
@@ -67,7 +72,8 @@ class CurvesTab(QWidget):
     def plot(self):
         dev = self.dev.currentText()
         try:
-            lut = MosLUT.get(dev, self.ctx.corner(), self.ctx.pdk())
+            lut = MosLUT.get(dev, self.ctx.corner(), self.ctx.pdk(),
+                             self.ctx.temp())
         except FileNotFoundError as e:
             QMessageBox.warning(self, tr("error"), str(e))
             return
@@ -82,7 +88,10 @@ class CurvesTab(QWidget):
                 continue
             L = float(c.text()) * 1e-6
             x, y = lut.curve(xk, yk, L, vsb, vds)
-            ax.plot(x, y, label="L=%sµ" % c.text())
+            # a length this table (other corner / temperature) does not
+            # hold is interpolated: say so in the legend
+            ax.plot(x, y, label="L=%sµ%s" % (
+                c.text(), "" if lut.l_notes(L)[0] else " (interp.)"))
         ax.set_xlabel(DERIVED[xk][0])
         ax.set_ylabel(DERIVED[yk][0])
         if self.logx.isChecked():
@@ -91,6 +100,8 @@ class CurvesTab(QWidget):
             ax.set_yscale("log")
         ax.grid(True, which="both", alpha=0.3)
         ax.legend(fontsize=8)
-        ax.set_title("%s @ %s, VDS=%g VSB=%g"
-                     % (dev, self.ctx.corner(), vds, vsb), fontsize=10)
+        ax.set_title("%s @ %s%s, VDS=%g VSB=%g"
+                     % (dev, self.ctx.corner(),
+                        "" if lut.temp is None else " %g°C" % lut.temp,
+                        vds, vsb), fontsize=10)
         self.canvas.draw_idle()

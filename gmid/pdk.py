@@ -1,10 +1,30 @@
 """PDK registry: load device/grid descriptors from pdks/*.yaml."""
 import os
 import glob
+import re
 
 import yaml
 
 from . import config
+from .errors import NotFoundError
+
+
+_TAGGED = re.compile(r"^(.+)_([^_]+)_(m?\d+(?:\.\d+)?)C$")
+
+
+def temp_tag(temp):
+    """Temperature part of a table file name: 27 -> '27C', -40 -> 'm40C'."""
+    return ("%g" % float(temp)).replace("-", "m") + "C"
+
+
+def parse_lut_name(stem):
+    """'<dev>_<corner>_<T>C' or the older '<dev>_<corner>' (PDK prefix
+    already removed) -> (dev, corner, temp or None)."""
+    m = _TAGGED.match(stem)
+    if m:
+        return m.group(1), m.group(2), float(m.group(3).replace("m", "-"))
+    dev, _, corner = stem.rpartition("_")
+    return dev, corner, None
 
 
 def _frange(start, stop, step):
@@ -19,7 +39,12 @@ class PDK:
         self.path = path
         self.name = y["name"]
         self.title = y.get("title", self.name)
+        # a relative model_lib is taken relative to the descriptor, so a
+        # PDK directory can be moved / shared without editing the yaml
         self.model_lib = y["model_lib"]
+        if not os.path.isabs(self.model_lib):
+            self.model_lib = os.path.normpath(os.path.join(
+                os.path.dirname(os.path.abspath(path)), self.model_lib))
         self.mos_corners = y["mos_corners"]
         self.default_corner = y.get("default_corner", self.mos_corners[0])
         self.default_temp = float(y.get("default_temp", 27.0))
@@ -68,7 +93,16 @@ class PDK:
             out[name] = "cap"
         return out
 
-    def lut_path(self, dev, corner):
+    def lut_path(self, dev, corner, temp=None):
+        """File a table for (dev, corner, temp) is written to.  The
+        temperature is part of the name, so characterizing at another
+        temperature never replaces an existing table."""
+        temp = self.default_temp if temp is None else temp
+        return os.path.join(config.LUT_DIR, "%s_%s_%s_%s.npz" % (
+            self.name, dev, corner, temp_tag(temp)))
+
+    def legacy_lut_path(self, dev, corner):
+        """Name used before the temperature was part of it (still read)."""
         return os.path.join(config.LUT_DIR,
                             "%s_%s_%s.npz" % (self.name, dev, corner))
 
@@ -81,8 +115,7 @@ def registry():
     global _registry
     if _registry is None:
         _registry = {}
-        for fn in sorted(glob.glob(os.path.join(config.TOOL_ROOT,
-                                                "pdks", "*.yaml"))):
+        for fn in sorted(glob.glob(os.path.join(config.PDK_DIR, "*.yaml"))):
             p = PDK(fn)
             _registry[p.name] = p
     return _registry
@@ -92,7 +125,18 @@ def get(name=None):
     global _active
     reg = registry()
     if name:
+        if name not in reg:
+            raise NotFoundError(
+                "unknown PDK '%s' (available: %s)"
+                % (name, ", ".join(reg) or "none"),
+                hint="PDK descriptors are read from %s/*.yaml"
+                     % config.PDK_DIR)
         _active = reg[name]
     if _active is None:
+        if not reg:
+            raise NotFoundError(
+                "no PDK descriptor found in %s" % config.PDK_DIR,
+                hint="copy pdks/example.yaml.template to <name>.yaml there, "
+                     "or point VLUT_PDK_DIR at a directory that has one")
         _active = next(iter(reg.values()))
     return _active

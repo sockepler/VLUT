@@ -49,9 +49,10 @@ class MosItem:
 
 class NetlistDesign:
     def __init__(self, src, pdk=None, corner=None,
-                 w_max=10e-6, w_min=0.5e-6):
+                 w_max=10e-6, w_min=0.5e-6, temp=None):
         self.pdk = pdk or pdkmod.get()
         self.corner = corner or self.pdk.default_corner
+        self.temp = temp              # LUT temperature; None = PDK default
         self.w_max = w_max            # per-unit W ceiling -> raises m
         self.w_min = w_min            # per-unit W floor   -> lowers m
         self.dd = DesignDir(src, pdk=self.pdk, corner=self.corner)
@@ -110,12 +111,14 @@ class NetlistDesign:
                 continue
             if it.model not in lut_cache:
                 lut_cache[it.model] = MosLUT.get(it.model, self.corner,
-                                                 self.pdk)
+                                                 self.pdk, self.temp)
             lut = lut_cache[it.model]
             L = it.target_l or it.l
             vds = min(max(it.op.get("vds", lut.vmax / 2), 0.02), lut.vmax)
             vsb = min(it.op.get("vsb", 0.0), lut.VSB[-1])
-            q = lut.query(L, vsb, vds, gmid=it.target_gmid)
+            # the simulated op point decides the bias: a value past the
+            # table edge is clamped and corrected by the next iteration
+            q = lut.query(L, vsb, vds, gmid=it.target_gmid, strict=False)
             idw = q["ids"] / lut.W          # A per meter of W
             wtot_old = it.wtotal
             wtot_new = ids / max(idw, 1e-9)

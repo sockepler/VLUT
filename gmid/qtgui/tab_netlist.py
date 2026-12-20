@@ -104,7 +104,8 @@ class NetlistTab(QWidget):
             return
         try:
             self.nd = NetlistDesign(src, pdk=self.ctx.pdk(),
-                                    corner=self.ctx.corner())
+                                    corner=self.ctx.corner(),
+                                    temp=self.ctx.temp())
         except Exception as e:
             QMessageBox.warning(self, tr("error"), str(e))
             return

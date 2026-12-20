@@ -4,11 +4,11 @@ import sys
 from PyQt5.QtCore import QSettings
 from PyQt5.QtWidgets import (QApplication, QMainWindow, QTabWidget, QLabel,
                              QComboBox, QToolBar, QWidget, QSizePolicy,
-                             QPushButton)
+                             QPushButton, QMessageBox)
 
 from .. import pdk as pdkmod
 from ..i18n import tr, set_lang, LANGS
-from ..lut import MosLUT
+from ..lut import MosLUT, available_temps
 
 
 class MainWindow(QMainWindow):
@@ -16,7 +16,11 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.settings = QSettings("gmid-tool", "gmid-tool")
         set_lang(self.settings.value("lang", "en"))
-        pdkmod.get(self.settings.value("pdk", None) or None)
+        try:
+            pdkmod.get(self.settings.value("pdk", None) or None)
+        except KeyError:              # the remembered PDK was removed
+            self.settings.remove("pdk")
+            pdkmod.get()
         self._build()
 
     # context accessors used by all tabs
@@ -25,6 +29,25 @@ class MainWindow(QMainWindow):
 
     def corner(self):
         return self.corner_sel.currentText()
+
+    def temp(self):
+        """Temperature [degC] of the tables the tabs read; None = the
+        PDK default (nothing characterized yet)."""
+        return self.temp_sel.currentData()
+
+    def refresh_temps(self):
+        """Re-read which temperatures have tables (after characterizing)."""
+        cur = self.temp_sel.currentData()
+        temps = available_temps(self.pdk())
+        self.temp_sel.blockSignals(True)
+        self.temp_sel.clear()
+        for t in temps:
+            self.temp_sel.addItem("%g" % t, t)
+        want = cur if cur in temps else self.pdk().default_temp
+        idx = self.temp_sel.findData(want)
+        if idx >= 0:
+            self.temp_sel.setCurrentIndex(idx)
+        self.temp_sel.blockSignals(False)
 
     def corner_aux(self):
         """aux device classes usually only have tt/ff/ss"""
@@ -57,6 +80,12 @@ class MainWindow(QMainWindow):
         self.corner_sel = QComboBox()
         self.corner_sel.addItems(self.pdk().mos_corners)
         tb.addWidget(self.corner_sel)
+
+        tb.addWidget(QLabel("  %s: " % tr("lut_temp")))
+        self.temp_sel = QComboBox()
+        self.temp_sel.setToolTip(tr("lut_temp_tip"))
+        tb.addWidget(self.temp_sel)
+        self.refresh_temps()
 
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
@@ -120,6 +149,14 @@ class MainWindow(QMainWindow):
 def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    if not pdkmod.registry():
+        # first start: nothing to show until a PDK is described
+        from .pdk_dialog import AddPdkDialog
+        QMessageBox.information(None, tr("app_title"), tr("no_pdk_yet"))
+        dlg = AddPdkDialog(None)
+        if not (dlg.exec_() and getattr(dlg, "new_pdk_name", None)):
+            sys.exit(1)
+        pdkmod._registry = None
     w = MainWindow()
     w.show()
     sys.exit(app.exec_())

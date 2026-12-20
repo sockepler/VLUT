@@ -23,17 +23,28 @@ Spectre 把晶体管特性做成查找表（LUT），在桌面 GUI 里浏览特�
 
 ```bash
 git clone https://github.com/sockepler/VLUT.git && cd VLUT
-./install.sh        # 建 venv + 装依赖 + 注册 vlut 命令 + ADE 插件自启
-cp pdks/example.yaml.template pdks/my_pdk.yaml   # 写自己的 PDK
+./install.sh        # 建 venv + 装依赖 + 注册 vlut / vlut-cli / vlut-mcp + ADE 插件自启
+cp pdks/example.yaml.template pdks/my_pdk.yaml   # 写自己的 PDK（或在 GUI 里新建）
 vlut                # 启动桌面 GUI（也可 ./start.sh）
+vlut-cli list       # 命令行：列出 PDK、器件和已有 LUT（见第 6 节）
 ```
 
-`install.sh` 会自动选一个 3.9 以上的 Python 建 venv，把启动器放到
-`~/.local/bin/vlut`（必要时往 `~/.bashrc` 加 PATH），并把 Virtuoso ADE
-插件注册到 `~/.cdsinit` 自启（用 `--no-plugin` 跳过）。
+`install.sh` 会自动选一个 3.9 以上的 Python 建 venv，把 `vlut`（GUI）、
+`vlut-cli`（命令行）、`vlut-mcp`（MCP 服务器）三个启动器放到
+`~/.local/bin`，并把 Virtuoso ADE 插件注册到 `~/.cdsinit` 自启。它不改
+shell 的启动文件：`~/.local/bin` 不在 PATH 里时会提示要加的那一行。
+
+| 选项 | 作用 |
+|---|---|
+| `--no-plugin` | 不改 `~/.cdsinit` |
+| `--cli-only` | 不装 PyQt5 / matplotlib，只要 `vlut-cli` 和 `vlut-mcp`（无显示器的机器、给 agent 用） |
+| `PYTHON=/path/python3.x ./install.sh` | 指定 Python |
 
 - 界面语言（English / 日本語）和 PDK 在工具栏切换，选择会保存到下次启动。
 - 工艺角（tt/ff/ss/…）也在工具栏选，所有页面统一生效。
+- **LUT T [°C]** 选用哪个温度的 LUT（列出已表征的温度，默认是 PDK 的默认
+  温度）。
+- 还没有任何 PDK 时，GUI 启动后直接打开"新建 PDK"对话框。
 
 ## 3. 配置 / 新增 PDK
 
@@ -95,7 +106,11 @@ cap:
 - `wchar` 是抽出时的基准栅宽；结果按 W 归一化，建议取宽一点（10µm 左右）。
 - 若 MOS 模型的 `lmin` 大于网格里最小的 L 会报错（如 CMI-2215）。native 等
   器件请单独配网格。
-- LUT 存到 `luts/<pdk名>_<器件>_<corner>.npz`。
+- LUT 存到 `luts/<pdk名>_<器件>_<corner>_<温度>C.npz`，例如
+  `my_pdk180_nch_tt_27C.npz`（零下写作 `m40C`）。温度写在文件名里，所以在
+  别的温度表征不会覆盖已有的表。旧版本生成的 `<pdk名>_<器件>_<corner>.npz`
+  仍然可以读，不用改名。
+- `default_temp: 27.0` 可写在 yaml 顶层，指定不给温度时用哪个温度的表。
 
 ## 4. 各页面用法
 
@@ -109,7 +124,14 @@ cap:
    约 1 分钟 / 6 并行）
 
 抽出的 OP 参数：ids, vth, vdsat, gm, gds, gmbs, cgg, cgs, cgd, cgb, cdd,
-css（四维网格 L × VSB × VDS × VGS）。
+css（四维网格 L × VSB × VDS × VGS）。全部按绝对值保存；Vth 对增强型器件
+为正，耗尽型 / native 器件保留负号。
+
+- 每个温度一个文件：换一个温度再跑，会多出一张表，工具栏的 **LUT T** 里就
+  能选到。
+- Spectre 的临时文件在 `/tmp/$USER/vlut_work`（可用 `VLUT_WORK_DIR` 改），
+  跑完自动删除；出错时保留该次的网表和日志以便排查。
+- 命令行等价写法：`vlut-cli char <pdk> <corner> <温度> <并行数> <器件...>`。
 
 ### 4.2 特性曲线（Curves）
 
@@ -128,7 +150,12 @@ css（四维网格 L × VSB × VDS × VGS）。
 
 - 输入：器件、L、VDS、VSB + 「gm/ID」「VGS」「Vov」之一
 - 输出：全部 OP 参数（含 fT、gm/gds、ID/W）
-- 再在「尺寸目标」给定 gm 或 ID，可反推 **所需 W**
+- 再在「尺寸目标」给定 gm 或 ID，可反推 **所需 W**（目标值精确命中）
+- 表格上方一行显示用的是哪张表、温度和插值方式，以及需要注意的事项
+  （例如 L 落在模型换 bin 的区间内）。
+- **越界会报错**：L、VDS、VSB、VGS、Vov、gm/ID 超出表的范围时弹出错误并
+  给出合法范围，不再显示夹到边界后的数。
+- L 可以填网格之间的值：默认用对数插值（见 6.3）。
 
 ### 4.4 网表设计（Netlist Designer）—— 核心功能
 
@@ -139,7 +166,7 @@ css（四维网格 L × VSB × VDS × VGS）。
 1. **Browse** 选 ADE 的 netlist 目录（有 `input.scs` 的那个），点 **Load**。
    - 同时支持 maestro 布局（`input.scs` + `include "netlist"`）和 si 直接
      导出（电路内联在 input.scs）
-   - 不改原目录（复制到 `work/design/` 里操作）
+   - 不改原目录（复制到 `/tmp/$USER/vlut_work/design_p<进程号>/` 里操作）
 2. 表格列出所有 MOS（自动识别 subckt 层次、`_ckt` 封装、`m=`/`mr=` 乘数）。
    点 **Run OP** 显示各管实测 ID / gm/ID / VGS / VDS / Vdsat / gm/gds。
 3. 给要调的器件填 **「→ gm/ID」**（需要的话也填 **「→ L」**）。留空的器件
@@ -259,11 +286,117 @@ virtuoso/install_plugin.sh --uninstall
   CIW）。
 - 往 `pdks/` 加了新 yaml 后，点 **Refresh status** 刷新。
 
-## 6. 疑难排查
+### 5.4 结果放在哪里
+
+每次扫描的网表副本、Spectre psf 和日志都在
+`/tmp/$USER/vlut_runs/sweep_<时间>/`。想换目录，就在启动 Virtuoso 的环境里
+设 `VLUT_RUN_DIR`（建议仍放本机磁盘，这些文件大而且是临时的）。在没有图形
+界面的会话里（`virtuoso -nograph`）加载插件只定义函数，不建菜单。
+
+## 6. 命令行与 AI agent（vlut-cli / vlut-mcp）
+
+`vlut-cli` 直接读已生成的 LUT：不启动 Spectre、不需要显示器，毫秒级返回。
+适合写脚本，也是 AI agent（Claude Code 等）使用 VLUT 的入口。
+
+### 6.1 五个查询命令
+
+```bash
+vlut-cli list                    # PDK、器件、corner、已有 LUT（含温度）和各目录
+vlut-cli info nch                # 网格、电压范围、各 L 可达的 gm/ID、不可插值的 L 区间
+vlut-cli query nch --l 0.5u --gmid 12 --vds 0.6           # 一个工作点
+vlut-cli size  nch --l 0.5u --gmid 12 --gm 1m --w-unit-max 10u   # 按目标 gm 定 W
+vlut-cli size  pch --l 1u --vov 0.2 --id 100u             # 按目标电流定 W
+vlut-cli sweep nch --l 0.18u,0.5u,1u --gmid 5:25:1 --vds 0.6 --csv nch.csv
+```
+
+- 器件名用 `vlut-cli list` 打印的名字（上面的 `nch` / `pch` 只是示例）。
+- **选择量**四选一：`--gmid` [1/V]、`--vov` [V]、`--vgs` [V]、`--idw`
+  [A/m = µA/µm]。`size` 另给一个目标：`--gm` [S] 或 `--id` [A]。
+- **单位**：L、W 用米并带后缀（`0.5u`、`180n`）；只写 `0.5` 表示 0.5 米，会报
+  越界。电压一律写绝对值，NMOS / PMOS 相同（PMOS 即 |VSG|、|VSD|、|VBS|）。
+- `--vds` 不给时取 vmax/2；`--vsb` 默认 0；`--corner`、`--pdk` 不给时取默认。
+- `--temp 85` 选用 85 °C 的表；不给时取 PDK 的默认温度（`default_temp`，
+  默认 27 °C）。有哪些温度看 `vlut-cli list`。
+- `sweep` 的 `--l`、`--vds`、`--vsb` 和选择量可以写列表 `a,b,c` 或范围
+  `起:止:步长`，输出 CSV（`--csv 文件`，不给则打到标准输出）。
+- 每个子命令都有 `-h`。
+
+### 6.2 输出与退出码
+
+加 `--json` 得到机器可读的结果（全部 SI 单位，按宽度归一化的量以 `_w`
+结尾：1 A/m = 1 µA/µm，1 S/m = 1 µS/µm，1 nF/m = 1 fF/µm）。结果里带有
+`pdk`、`device`、`corner`、`temp_c`、`interp` 和偏置，便于复现；`warnings`
+列出需要注意的事项。
+
+| 退出码 | `error.code` | 含义 |
+|---|---|---|
+| 0 | — | 正常 |
+| 2 | `usage` | 命令行写错（缺参数、数字格式不对） |
+| 3 | `not_found` / `lut_not_found` | PDK、器件、corner 不存在，或该温度的 LUT 还没生成 |
+| 4 | `out_of_range` | 请求超出 LUT 范围；`error.details.valid` 给出合法范围 |
+| 5 | `simulator` | 找不到 Spectre 或 Spectre 失败（只有 `char`、`run` 会用到） |
+
+### 6.3 插值与越界
+
+- **默认对数插值**（`--interp log`，GUI 相同）：沿 VGS 和 L 对与 W 成正比的量
+  （ID、gm、gds、电容）做几何插值，弱反型区和非网格 L 上比直线插值准得多。
+  `--interp linear` 是旧的直线插值；L 不在网格上时，直线插值的 ID/W、fT 会
+  偏几个百分点，结果里会有警告。环境变量 `VLUT_INTERP=linear` 可改默认值。
+- **越界即报错**：L、VDS、VSB、VGS、Vov、gm/ID 超出表的范围时退出码为 4，
+  不再悄悄夹到边界。确实想夹边时加 `--clamp`，结果的 `warnings` 会写明夹了
+  什么，并给出实际使用的 VGS。GUI 的查询页同样报错。
+- **模型分 bin 的 L 区间**：有的模型在某个 L 处换 bin，本征增益会跳变。
+  `vlut-cli info` 的 `l_breaks` 列出这种区间；L 落在其中时 gds / 增益不可信
+  （两种插值都一样），请改用区间两端的网格 L，或在 yaml 的 `Ls` 里加密后
+  重新表征。
+
+### 6.4 生成 LUT（需要 Spectre）
+
+```bash
+vlut-cli char <pdk> <corner> <温度> <并行数> <器件...>
+vlut-cli char my_pdk180 tt 27 6 nch pch       # 写出 my_pdk180_nch_tt_27C.npz 等
+vlut-cli char my_pdk180 tt 85 6 nch           # 85 °C 另存一个文件，不覆盖 27 °C 的表
+```
+
+Spectre 的临时文件写在 `$VLUT_WORK_DIR`（默认 `/tmp/$USER/vlut_work`），
+跑完自动删除，只有成品表写进 `luts/`。
+
+### 6.5 目录与环境变量
+
+| 变量 | 默认值 | 内容 |
+|---|---|---|
+| `VLUT_PDK_DIR` | `<安装目录>/pdks` | PDK 定义（yaml） |
+| `VLUT_LUT_DIR` | `<安装目录>/luts` | LUT |
+| `VLUT_WORK_DIR` | `/tmp/$USER/vlut_work` | Spectre 临时目录（表征、网表设计、验证） |
+| `VLUT_RUN_DIR` | `/tmp/$USER/vlut_runs` | ADE 插件 / `vlut-cli run` 的扫描结果（含 psf） |
+| `VLUT_SPECTRE` | PATH 里的 `spectre` | Spectre 可执行文件 |
+| `VLUT_INTERP` | `log` | 默认插值方式（`log` / `linear`） |
+
+仿真产生的文件默认都在本机 `/tmp` 下，不会写进安装目录或主目录；`/tmp`
+下的内容在没有 VLUT 进程运行时可以随时删除。要让插件用别的目录，需在启动
+Virtuoso 的环境里设置 `VLUT_RUN_DIR`。
+
+### 6.6 给 AI agent 用
+
+- **Skill**：`skills/vlut/SKILL.md` 写明了 agent 的操作步骤。Claude Code：
+  `ln -s <安装目录>/skills/vlut ~/.claude/skills/vlut`。其他 agent 读仓库根
+  目录的 `AGENTS.md`。
+- **MCP**：`vlut-mcp` 是 stdio 服务器，提供 `vlut_list`、`vlut_info`、
+  `vlut_query`、`vlut_size`、`vlut_sweep` 五个工具，参数与命令行相同。
+  例如 Claude Code：`claude mcp add vlut -- <安装目录>/venv/bin/vlut-mcp`。
+- **Python**：`from gmid import api`，`api.query(...)`、`api.size(...)`、
+  `api.sweep(...)`、`api.lut_info(...)`、`api.inventory()` 返回与 `--json`
+  相同的字典。
+- 只装命令行（不装 PyQt5 / matplotlib）：`./install.sh --cli-only`。
+
+## 7. 疑难排查
 
 | 现象 | 原因与对策 |
 |------|-----------|
 | “LUT not found” | 该器件×corner 还没表征 → 到"器件表征"页生成 |
+| “no 27 degC LUT … tables exist for 85 degC” | 这个 corner 只有别的温度的表 → 工具栏 **LUT T** 或 `--temp` 选已有温度，或在该温度表征 |
+| “… is outside the … LUT grid” / 退出码 4 | 请求超出表的范围；错误信息里有合法范围。L 的单位是米（`0.5u`） |
+| `vlut` 提示需要 PyQt5 | 这是 `--cli-only` 安装；重跑 `./install.sh` 装上 GUI |
 | 表征报 CMI-2215 | 网格的 L 小于模型 lmin → 改 yaml 网格 |
 | Run OP 报 SFE-675 | 模型 include 的 section 不对 → 一般会自动重映射，看日志 `[remap]` |
 | Run OP 报 “no components” | 没测试台的裸 cell 网表（无偏置） |
@@ -273,7 +406,7 @@ virtuoso/install_plugin.sh --uninstall
 | 插件表单 Browse 没反应 | 没装 `zenity`；手填路径或安装 zenity |
 | 插件扫描后器件为空 | 弹框会提示；多半是表单里选的 PDK 与网表器件型号不匹配 |
 
-## 7. 目录结构
+## 8. 目录结构
 
 ```
 pdks/*.yaml        PDK 定义（GUI 的 ＋Add PDK 或手写）
@@ -281,16 +414,20 @@ pdks/example.yaml.template  PDK 模板
 gmid/              Python 包（分析引擎 + GUI）
   char_mos.py      LUT 表征（并行 Spectre）
   lut.py           LUT 插值 / 反查 / 定尺寸
+  api.py           查询 API（返回字典；命令行和 MCP 共用）
+  mcp_server.py    vlut-mcp（MCP stdio 服务器）
   pdk.py / pdkscan.py  PDK 定义读取 / 模型库扫描
   netlist.py       ADE 网表解析/编辑/OP deck 生成
   designer.py      gm/ID 迭代定尺寸（W + multiplier）
   topologies.py    内置拓扑设计
   verify.py        验证测试台生成
   passives.py      R/MIM/BJT 计算
-  cli.py           vlut-cli（插件用的无界面引擎）
+  cli.py           vlut-cli（查询命令 + 插件用的无界面引擎）
   qtgui/           PyQt5 GUI（每页一个模块 + 新建 PDK 对话框）
 virtuoso/vlut_ade.il      Virtuoso ADE 插件（SKILL）
 virtuoso/install_plugin.sh  插件自启安装/卸载
+skills/vlut/SKILL.md      给 AI agent 的使用说明
+tests/             pytest 测试（合成器件模型，不需要 Spectre）
 luts/              生成的 LUT（.npz，不入库）
-work/              Spectre 工作目录（不入库）
+/tmp/$USER/vlut_work, /tmp/$USER/vlut_runs   Spectre 临时目录、扫描结果（不在安装目录里）
 ```

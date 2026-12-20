@@ -124,6 +124,15 @@ procedure(VLUTPdkEntry(inv name)
   car(exists(e inv car(e) == name)))
 
 ;; ---------------------------------------------------------------- job run
+;; Sweep results (netlist copies, Spectre psf, logs) go to local scratch,
+;; never to the home directory: $VLUT_RUN_DIR if it is set in the
+;; environment Virtuoso was started from, else /tmp/<user>/vlut_runs.
+procedure(VLUTRunDir()
+  let((d u)
+    d = getShellEnvVar("VLUT_RUN_DIR")
+    u = getShellEnvVar("USER") || getShellEnvVar("LOGNAME") || "vlut"
+    if(d && d != "" then d else sprintf(nil "/tmp/%s/vlut_runs" u))))
+
 procedure(VLUTWriteJob(form outdir)
   let((p fixed params sweeps)
     p = outfile(strcat(outdir "/job.json"))
@@ -173,7 +182,7 @@ procedure(VLUTRun(form)
     metric = VLUTCompose(VLUTMetricTypes form->metrictype->value subs)
     VLUTWaveExpr = VLUTCompose(VLUTWaveTypes form->wavetype->value subs)
     ts = buildString(parseString(getCurrentTime() " :") "_")
-    outdir = sprintf(nil "%s/vlut_runs/sweep_%s" getShellEnvVar("HOME") ts)
+    outdir = sprintf(nil "%s/sweep_%s" VLUTRunDir() ts)
     createDirHier(outdir)
     VLUTWriteJob(form outdir)
     VLUTState = list(outdir form->analysis->value metric
@@ -675,9 +684,13 @@ procedure(VLUTAdeTrigger(@rest _args) VLUTAddMenuToAllAde())
 foreach(vt list("maestro" "adexl")
   errset(deRegUserTriggers(vt 'VLUTAdeTrigger)))
 
-;; CIW menu + any already-open Maestro windows (so no reopen needed now)
-VLUTAddMenuTo(hiGetCIWindow())
-VLUTAddMenuToAllAde()
-
-printf("VLUT loaded. Menu 'VLUT' is in the CIW and in ADE Explorer/Assembler%s"
-       " windows (root: %s)\n" "" VLUTRoot)
+;; CIW menu + any already-open Maestro windows (so no reopen needed now).
+;; A session without graphics (virtuoso -nograph, batch scripts) has no CIW
+;; window: the procedures are defined, the menus are skipped.
+if(car(errset(hiGetCIWindow())) then
+  VLUTAddMenuTo(hiGetCIWindow())
+  VLUTAddMenuToAllAde()
+  printf(strcat("VLUT loaded. Menu 'VLUT' is in the CIW and in ADE "
+                "Explorer/Assembler windows (root: %s)\n") VLUTRoot)
+else
+  printf("VLUT loaded without menus (no graphics; root: %s)\n" VLUTRoot))

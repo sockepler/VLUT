@@ -251,7 +251,7 @@ class DesignDir:
         self.corner = corner
         self.param_overrides = dict(param_overrides or {})
         self.remap_log = []
-        self.dir = os.path.join(config.WORK_DIR, workname)
+        self.dir = config.work_path(workname)
         if os.path.exists(self.dir):
             shutil.rmtree(self.dir)
         shutil.copytree(src, self.dir)

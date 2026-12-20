@@ -1,8 +1,26 @@
 #!/usr/bin/env bash
-# VLUT installer: venv + dependencies + `vlut` launcher on PATH.
+# VLUT installer: venv + dependencies + launchers on PATH.
+#
+#   ./install.sh               GUI + command line + Virtuoso ADE plugin
+#   ./install.sh --no-plugin   do not touch ~/.cdsinit
+#   ./install.sh --cli-only    no PyQt5 / matplotlib: vlut-cli and vlut-mcp
+#                              only (headless hosts, AI agents); implies
+#                              --no-plugin
+#   PYTHON=/path/to/python3.x ./install.sh    choose the interpreter
 set -e
 cd "$(dirname "$0")"
 ROOT=$(pwd)
+
+PLUGIN=1
+EXTRAS="[gui]"
+for arg in "$@"; do
+    case "$arg" in
+        --no-plugin) PLUGIN=0 ;;
+        --cli-only)  EXTRAS=""; PLUGIN=0 ;;
+        -h|--help)   sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "ERROR: unknown option $arg (see ./install.sh --help)" >&2; exit 2 ;;
+    esac
+done
 
 # ---- pick a python (3.9+) ----
 PY="${PYTHON:-}"
@@ -26,44 +44,57 @@ if [ ! -x venv/bin/python ]; then
     echo "==> creating venv"
     "$PY" -m venv venv
 fi
-echo "==> installing VLUT and dependencies"
+echo "==> installing VLUT and dependencies${EXTRAS:+ (with the desktop GUI)}"
 ./venv/bin/pip install -q --upgrade pip
-./venv/bin/pip install -q -e .
+./venv/bin/pip install -q -e ".$EXTRAS"
 
 # ---- PDK descriptor ----
 if ! ls pdks/*.yaml >/dev/null 2>&1; then
     echo "NOTE: no PDK descriptor found."
-    echo "      cp pdks/example.yaml.template pdks/<your_pdk>.yaml and edit it."
+    echo "      cp pdks/example.yaml.template pdks/<your_pdk>.yaml and edit it,"
+    echo "      or start the GUI: it opens the Add-PDK dialog."
 fi
 
-# ---- launcher on PATH ----
+# ---- launchers on PATH ----
 BIN="$HOME/.local/bin"
 mkdir -p "$BIN"
-cat > "$BIN/vlut" <<EOF
+# vlut = desktop GUI, vlut-cli = headless lookups / plugin engine,
+# vlut-mcp = MCP stdio server for AI agents
+TOOLS="vlut-cli vlut-mcp"
+[ -n "$EXTRAS" ] && TOOLS="vlut $TOOLS"
+for tool in $TOOLS; do
+    cat > "$BIN/$tool" <<LAUNCHER
 #!/bin/bash
-exec "$ROOT/venv/bin/vlut" "\$@"
-EOF
-chmod +x "$BIN/vlut"
-echo "==> installed launcher: $BIN/vlut"
+exec "$ROOT/venv/bin/$tool" "\$@"
+LAUNCHER
+    chmod +x "$BIN/$tool"
+done
+echo "==> installed launchers in $BIN: $TOOLS"
 
 case ":$PATH:" in
     *":$BIN:"*) ;;
     *)
-        SHELL_RC="$HOME/.bashrc"
-        if ! grep -qs '\.local/bin' "$SHELL_RC"; then
-            printf '\n# VLUT launcher\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$SHELL_RC"
-            echo "==> added ~/.local/bin to PATH in $SHELL_RC (open a new shell)"
-        fi
+        echo "NOTE: $BIN is not on your PATH. Add this line to your shell"
+        echo "      startup file (e.g. ~/.bashrc) and open a new shell:"
+        echo "        export PATH=\"\$HOME/.local/bin:\$PATH\""
         ;;
 esac
 
-# ---- Virtuoso ADE plugin auto-load (unless --no-plugin) ----
-if [ "$1" != "--no-plugin" ]; then
+# ---- Virtuoso ADE plugin auto-load ----
+if [ "$PLUGIN" = 1 ]; then
     "$ROOT/virtuoso/install_plugin.sh" || \
         echo "   (skip plugin auto-load; run virtuoso/install_plugin.sh later)"
 fi
 
 echo
 echo "Done."
-echo "  Desktop GUI : vlut   (or ./start.sh)"
-echo "  Virtuoso    : ADE plugin auto-loads on next Virtuoso start (CIW menu: VLUT)"
+[ -n "$EXTRAS" ] && echo "  Desktop GUI : vlut   (or ./start.sh)"
+echo "  Command line: vlut-cli list   (docs/USAGE.*.md; agents: skills/vlut/SKILL.md)"
+echo "  MCP server  : vlut-mcp        (stdio; register it with your agent)"
+if [ "$PLUGIN" = 1 ]; then
+    echo "  Virtuoso    : ADE plugin auto-loads on next Virtuoso start (CIW menu: VLUT)"
+else
+    echo "  Virtuoso    : plugin not registered (run virtuoso/install_plugin.sh to add it)"
+fi
+echo "  Scratch     : Spectre runs under /tmp/\$USER/vlut_work, plugin sweeps under"
+echo "                /tmp/\$USER/vlut_runs (VLUT_WORK_DIR / VLUT_RUN_DIR override)"

@@ -6,12 +6,17 @@ __pycache__/
 *.log
 .claude/
 
-# site-specific PDK descriptors are never committed — write your own
-# from pdks/example.yaml.template
+# site-specific PDK descriptors, model-library wrappers and generated
+# tables are never committed — write your own descriptor from
+# pdks/example.yaml.template
 pdks/*.yaml
+pdks/*.scs
+pdks/*.lib
+*.npz
 
 # legacy web UI (superseded by the desktop GUI)
 gmid/app.py
 web/
 start_web.sh
 vlut.egg-info/
+.pytest_cache/

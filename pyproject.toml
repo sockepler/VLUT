@@ -1,25 +1,28 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "vlut"
-version = "0.1.0"
+version = "0.2.0"
 description = "gm/id LUT-based analog design tool driven by local Cadence Spectre"
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT" }
+license = "MIT"
 dependencies = [
     "numpy",
-    "scipy",
-    "matplotlib",
-    "PyQt5",
     "PyYAML",
 ]
 
+[project.optional-dependencies]
+# desktop GUI; the lookups (vlut-cli, vlut-mcp, gmid.api) work without it
+gui = ["PyQt5", "matplotlib"]
+test = ["pytest"]
+
 [project.scripts]
-vlut = "gmid.qtgui.main:main"
+vlut = "gmid.gui:main"
 vlut-cli = "gmid.cli:main"
+vlut-mcp = "gmid.mcp_server:main"
 
 [tool.setuptools]
 packages = ["gmid", "gmid.qtgui"]

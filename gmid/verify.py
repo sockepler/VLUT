@@ -122,7 +122,7 @@ NETLISTERS = {"cs": netlist_cs, "ota5t": netlist_ota5t, "miller": netlist_miller
 
 def run_verification(topo, design, spec, corner="tt", temp=config.DEFAULT_TEMP):
     netlist, mos_names = NETLISTERS[topo](design, spec, corner, temp)
-    rundir = os.path.join(config.WORK_DIR, "verify_%s" % topo)
+    rundir = config.work_path("verify_%s" % topo)
     os.makedirs(rundir, exist_ok=True)
     scs = os.path.join(rundir, "tb.scs")
     with open(scs, "w") as f:
