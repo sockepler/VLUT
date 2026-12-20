@@ -10,7 +10,7 @@ from .psf import read_psfascii
 
 
 def _run(name, netlist):
-    rundir = os.path.join(config.WORK_DIR, "passive_%s" % name)
+    rundir = config.work_path("passive_%s" % name)
     os.makedirs(rundir, exist_ok=True)
     scs = os.path.join(rundir, "tb.scs")
     with open(scs, "w") as f:

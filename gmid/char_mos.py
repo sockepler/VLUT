@@ -2,7 +2,9 @@
 
 One spectre run per (L, VSB) point: outer parametric sweep over VDS,
 inner dc sweep over VGS.  Results are assembled into a 4-D array
-(L, VSB, VDS, VGS) per op parameter and saved via pdk.lut_path().
+(L, VSB, VDS, VGS) per op parameter and saved via pdk.lut_path(), i.e.
+as <pdk>_<dev>_<corner>_<T>C.npz.  Spectre runs in config.WORK_DIR
+(local scratch); only the finished table is written to the LUT directory.
 """
 import os
 import glob
@@ -56,6 +58,20 @@ def _netlist(pdk, dev, corner, lg, vsb, temp):
     )
 
 
+def normalise(out, polarity):
+    """Simulator op values of one run -> the values a table stores.
+
+    Everything is stored as a magnitude (PMOS currents and the gate
+    capacitance cross terms come out negative), except vth: it is stored
+    positive for an enhancement device of either polarity and keeps a
+    negative sign for a depletion / native one, so Vov = VGS - Vth stays
+    right for those too.
+    """
+    sign = -1.0 if polarity == "p" else 1.0
+    return {p: (sign * a if p == "vth" else np.abs(a))
+            for p, a in out.items()}
+
+
 def _run_one(pdk, dev, corner, il, lg, ivsb, vsb, temp, workdir):
     """Run one (L, VSB) spectre job; return (il, ivsb, {param: 2D [vds, vgs]})."""
     d = pdk.mos[dev]
@@ -106,6 +122,7 @@ class CharJob:
         self.done = 0
         self.state = "pending"
         self.message = ""
+        self.written = []            # table files produced so far
         self._lock = threading.Lock()
         self._thread = None
         self._stop = False
@@ -139,8 +156,8 @@ class CharJob:
 
     def _char_device(self, dev):
         d = self.pdk.mos[dev]
-        workdir = os.path.join(config.WORK_DIR,
-                               "char_%s_%s" % (dev, self.corner))
+        path = self.pdk.lut_path(dev, self.corner, self.temp)
+        workdir = config.work_path("char_" + os.path.basename(path)[:-4])
         os.makedirs(workdir, exist_ok=True)
         Ls, vsbs = d["Ls"], d["vsbs"]
         nL, nB = len(Ls), len(vsbs)
@@ -153,22 +170,39 @@ class CharJob:
             futs = [ex.submit(_run_one, self.pdk, dev, self.corner, il, lg,
                               ib, vb, self.temp, workdir)
                     for il, lg, ib, vb in jobs]
-            for fut in as_completed(futs):
-                il, ib, out = fut.result()
-                for p in config.MOS_PARAMS:
-                    # store magnitudes: PMOS ids/vth/vdsat come out negative
-                    cube[p][il, ib] = np.abs(out[p]).astype(np.float32)
-                with self._lock:
-                    self.done += 1
-                    self.message = "%s: %d/%d" % (dev, self.done, self.total)
-        np.savez_compressed(
-            self.pdk.lut_path(dev, self.corner),
-            L=np.asarray(Ls, dtype=np.float64) * 1e-6,
-            VSB=np.asarray(vsbs, dtype=np.float64),
-            VDS=np.asarray(d["vds"], dtype=np.float64),
-            VGS=np.asarray(d["vgs"], dtype=np.float64),
-            W=np.float64(d["wchar"]),
-            polarity=d["polarity"], vmax=np.float64(d["vmax"]),
-            temp=np.float64(self.temp),
-            **cube)
+            try:
+                for fut in as_completed(futs):
+                    if self._stop:
+                        break
+                    il, ib, out = fut.result()
+                    for p, a in normalise(out, d["polarity"]).items():
+                        cube[p][il, ib] = a.astype(np.float32)
+                    with self._lock:
+                        self.done += 1
+                        self.message = "%s: %d/%d" % (dev, self.done,
+                                                      self.total)
+            finally:
+                # after a stop request or a failed run: do not start the
+                # queued ones (those already running finish on their own)
+                for fut in futs:
+                    fut.cancel()
+        if self._stop:
+            shutil.rmtree(workdir, ignore_errors=True)
+            return
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".part"               # readers never see a half file
+        with open(tmp, "wb") as f:
+            np.savez_compressed(
+                f,
+                L=np.asarray(Ls, dtype=np.float64) * 1e-6,
+                VSB=np.asarray(vsbs, dtype=np.float64),
+                VDS=np.asarray(d["vds"], dtype=np.float64),
+                VGS=np.asarray(d["vgs"], dtype=np.float64),
+                W=np.float64(d["wchar"]),
+                polarity=d["polarity"], vmax=np.float64(d["vmax"]),
+                temp=np.float64(self.temp),
+                **cube)
+        os.replace(tmp, path)
+        with self._lock:
+            self.written.append(path)
         shutil.rmtree(workdir, ignore_errors=True)

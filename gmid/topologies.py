@@ -24,13 +24,13 @@ def _dev_entry(name, model, lut_res, vds, vsb, role):
     )
 
 
-def design_cs(spec, corner="tt"):
+def design_cs(spec, corner="tt", temp=None):
     """共源级: NMOS input M1, PMOS current-source load M2, output at VDD/2."""
     vdd = spec["vdd"]
     gbw = spec["gbw"]
     cl = spec["cl"]
-    nmos = MosLUT.get(spec["dev_n"], corner)
-    pmos = MosLUT.get(spec["dev_p"], corner)
+    nmos = MosLUT.get(spec["dev_n"], corner, temp=temp)
+    pmos = MosLUT.get(spec["dev_p"], corner, temp=temp)
     gmid1, L1 = spec["gmid1"], spec["l1"]
     gmid2, L2 = spec["gmid2"], spec["l2"]
     vout = vdd / 2
@@ -57,14 +57,14 @@ def design_cs(spec, corner="tt"):
     return dict(devices=devices, metrics=metrics, bias=bias)
 
 
-def design_ota5t(spec, corner="tt"):
+def design_ota5t(spec, corner="tt", temp=None):
     """五管OTA: NMOS差分对M1/M2, PMOS镜像负载M3/M4, NMOS尾电流M5."""
     vdd = spec["vdd"]
     gbw = spec["gbw"]
     cl = spec["cl"]
     vcm = spec.get("vcm", vdd / 2)
-    nmos = MosLUT.get(spec["dev_n"], corner)
-    pmos = MosLUT.get(spec["dev_p"], corner)
+    nmos = MosLUT.get(spec["dev_n"], corner, temp=temp)
+    pmos = MosLUT.get(spec["dev_p"], corner, temp=temp)
     gmid_in, L_in = spec["gmid_in"], spec["l_in"]
     gmid_ld, L_ld = spec["gmid_ld"], spec["l_ld"]
     gmid_tl, L_tl = spec["gmid_tail"], spec["l_tail"]
@@ -110,15 +110,15 @@ def design_ota5t(spec, corner="tt"):
     return dict(devices=devices, metrics=metrics, bias=bias)
 
 
-def design_miller(spec, corner="tt"):
+def design_miller(spec, corner="tt", temp=None):
     """两级Miller OTA (Allen-Holberg): 一级NMOS对+PMOS镜像, 二级PMOS共源M6+NMOS电流沉M7, Cc+Rz补偿."""
     vdd = spec["vdd"]
     gbw = spec["gbw"]
     cl = spec["cl"]
     pm_target = spec.get("pm", 60.0)
     vcm = spec.get("vcm", vdd / 2)
-    nmos = MosLUT.get(spec["dev_n"], corner)
-    pmos = MosLUT.get(spec["dev_p"], corner)
+    nmos = MosLUT.get(spec["dev_n"], corner, temp=temp)
+    pmos = MosLUT.get(spec["dev_p"], corner, temp=temp)
     gmid1, L1 = spec["gmid_in"], spec["l_in"]
     gmid_ld, L_ld = spec["gmid_ld"], spec["l_ld"]
     gmid_tl, L_tl = spec["gmid_tail"], spec["l_tail"]
